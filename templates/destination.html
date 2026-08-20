@@ -1,0 +1,48 @@
+<!-- destination.html -->
+{% extends "base.html" %}
+{% block title %}{{ city }} — Flight Deal Tracker{% endblock %}
+{% block content %}
+
+<a href="{{ url_for('index') }}" class="back-link">&larr; Back to board</a>
+
+<div class="detail-header">
+  <h1>{{ city }}</h1>
+  {% if latest and latest.price is not none %}
+    <div class="detail-stat">
+      <span class="stat-label">Current price</span>
+      <span class="stat-value">&pound;{{ "%.0f"|format(latest.price) }}</span>
+    </div>
+  {% endif %}
+</div>
+
+<div class="chart-frame">
+  <img src="{{ url_for('chart_image', city=city) }}" alt="Price trend chart for {{ city }}" class="chart-img" />
+</div>
+
+<h2 class="section-heading">Price History</h2>
+<div class="history-table-wrap">
+  <table class="history-table">
+    <thead>
+      <tr>
+        <th>Checked</th>
+        <th>Price</th>
+        <th>Stops</th>
+        <th>Out / Return</th>
+        <th>Alert</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for record in history %}
+      <tr class="{% if record.was_alert %}row-alert{% endif %}">
+        <td class="mono">{{ record.checked_at.strftime('%b %d, %H:%M') if record.checked_at else '—' }}</td>
+        <td class="mono">{% if record.price is not none %}&pound;{{ "%.0f"|format(record.price) }}{% else %}—{% endif %}</td>
+        <td>{{ record.stops if record.stops is not none else '—' }}</td>
+        <td class="mono">{{ record.out_date or '—' }} / {{ record.return_date or '—' }}</td>
+        <td>{% if record.was_alert %}<span class="deal-flag">DEAL</span>{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+{% endblock %}

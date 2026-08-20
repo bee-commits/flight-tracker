@@ -1,0 +1,60 @@
+<!-- index.html -->
+{% extends "base.html" %}
+{% block title %}Board — Flight Deal Tracker{% endblock %}
+{% block content %}
+
+<div class="board-header">
+  <div>
+    <h1>Departure Board</h1>
+    <p class="muted">
+      {% if last_checked %}
+        Last checked {{ last_checked.strftime('%b %d, %H:%M') }} UTC
+      {% else %}
+        No checks recorded yet
+      {% endif %}
+    </p>
+  </div>
+  <form method="post" action="{{ url_for('check_now') }}">
+    <button type="submit" class="btn-primary" {% if checking %}disabled{% endif %}>
+      {% if checking %}Checking&hellip;{% else %}Check Prices Now{% endif %}
+    </button>
+  </form>
+</div>
+
+{% if not cards %}
+  <div class="empty-state">
+    <p>No destinations found. Add some to your Sheety spreadsheet, then check back here.</p>
+  </div>
+{% else %}
+  <div class="card-grid">
+    {% for card in cards %}
+    <a href="{{ url_for('destination_detail', city=card.city) }}" class="dest-card">
+      <div class="dest-card-top">
+        <span class="iata">{{ card.iata_code }}</span>
+        {% if card.was_last_alert %}
+          <span class="deal-flag">DEAL</span>
+        {% endif %}
+      </div>
+      <div class="dest-city">{{ card.city }}</div>
+
+      {% if card.current_price is not none %}
+        <div class="dest-price">
+          &pound;{{ "%.0f"|format(card.current_price) }}
+          {% if card.trend == "down" %}
+            <span class="trend trend-down">&#8595;</span>
+          {% elif card.trend == "up" %}
+            <span class="trend trend-up">&#8593;</span>
+          {% elif card.trend == "flat" %}
+            <span class="trend trend-flat">&#8594;</span>
+          {% endif %}
+        </div>
+        <img class="sparkline" src="{{ url_for('sparkline_image', city=card.city) }}" alt="Price trend for {{ card.city }}" />
+      {% else %}
+        <div class="dest-price dest-price-empty">No data yet</div>
+      {% endif %}
+    </a>
+    {% endfor %}
+  </div>
+{% endif %}
+
+{% endblock %}

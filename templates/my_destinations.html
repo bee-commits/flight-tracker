@@ -1,0 +1,79 @@
+<!-- my_destinations.html -->
+{% extends "base.html" %}
+{% block title %}My Destinations — Flight Deal Tracker{% endblock %}
+{% block content %}
+
+<h1>My Destinations</h1>
+<p class="muted">
+  Add a route you personally want to watch. The scheduler checks these too,
+  and emails you directly when the price drops below your threshold.
+</p>
+
+<div class="add-destination-card">
+  <form method="post" class="inline-form">
+    <div class="form-group">
+      <label class="form-label" for="city">City</label>
+      <input class="form-input" type="text" id="city" name="city" placeholder="Paris" required />
+    </div>
+    <div class="form-group">
+      <label class="form-label" for="iata_code">Airport code</label>
+      <input class="form-input mono" type="text" id="iata_code" name="iata_code" placeholder="CDG" maxlength="3" required />
+    </div>
+    <div class="form-group">
+      <label class="form-label" for="price_threshold">Alert me under (GBP)</label>
+      <input class="form-input" type="number" id="price_threshold" name="price_threshold" placeholder="100" min="1" step="1" required />
+    </div>
+    <button type="submit" class="btn-primary">Add</button>
+  </form>
+</div>
+
+{% if not destinations %}
+  <div class="empty-state">
+    <p>You're not tracking anything yet. Add a destination above.</p>
+  </div>
+{% else %}
+  <div class="history-table-wrap">
+    <table class="history-table">
+      <thead>
+        <tr>
+          <th>City</th>
+          <th>Code</th>
+          <th>Your threshold</th>
+          <th>Current price</th>
+          <th>Status</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for dest in destinations %}
+        <tr class="{% if dest.below_threshold %}row-alert{% endif %}">
+          <td><a href="{{ url_for('destination_detail', city=dest.city) }}">{{ dest.city }}</a></td>
+          <td class="mono">{{ dest.iata_code }}</td>
+          <td class="mono">&pound;{{ "%.0f"|format(dest.threshold) }}</td>
+          <td class="mono">
+            {% if dest.current_price is not none %}
+              &pound;{{ "%.0f"|format(dest.current_price) }}
+            {% else %}
+              &mdash;
+            {% endif %}
+          </td>
+          <td>
+            {% if dest.below_threshold %}
+              <span class="deal-flag">BELOW THRESHOLD</span>
+            {% else %}
+              <span class="muted">Watching</span>
+            {% endif %}
+          </td>
+          <td>
+            <form method="post" action="{{ url_for('delete_destination', destination_id=dest.id) }}">
+              <button type="submit" class="btn-danger-small">Remove</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+{% endif %}
+
+{% endblock %}

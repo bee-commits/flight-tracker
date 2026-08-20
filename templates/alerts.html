@@ -1,0 +1,40 @@
+<!-- alerts.html -->
+{% extends "base.html" %}
+{% block title %}Alerts Log — Flight Deal Tracker{% endblock %}
+{% block content %}
+
+<h1>Alerts Log</h1>
+<p class="muted">Every price check that beat its stored low and triggered a notification.</p>
+
+{% if not alerts %}
+  <div class="empty-state">
+    <p>No alerts sent yet. Run a price check and a genuine deal will show up here.</p>
+  </div>
+{% else %}
+  <div class="history-table-wrap">
+    <table class="history-table">
+      <thead>
+        <tr>
+          <th>Date</th>
+          <th>City</th>
+          <th>Price</th>
+          <th>Stops</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for alert in alerts %}
+        <tr class="row-alert">
+          <td class="mono">{{ alert.checked_at.strftime('%b %d, %H:%M') if alert.checked_at else '—' }}</td>
+          <td>
+            <a href="{{ url_for('destination_detail', city=alert.city) }}">{{ alert.city }}</a>
+          </td>
+          <td class="mono">{% if alert.price is not none %}&pound;{{ "%.0f"|format(alert.price) }}{% else %}—{% endif %}</td>
+          <td>{{ alert.stops if alert.stops is not none else '—' }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+{% endif %}
+
+{% endblock %}
