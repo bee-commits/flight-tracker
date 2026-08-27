@@ -1,40 +1,22 @@
-<!-- alerts.html -->
-{% extends "base.html" %}
-{% block title %}Alerts Log — Flight Deal Tracker{% endblock %}
-{% block content %}
-
-<h1>Alerts Log</h1>
-<p class="muted">Every price check that beat its stored low and triggered a notification.</p>
-
-{% if not alerts %}
-  <div class="empty-state">
-    <p>No alerts sent yet. Run a price check and a genuine deal will show up here.</p>
-  </div>
-{% else %}
-  <div class="history-table-wrap">
-    <table class="history-table">
-      <thead>
-        <tr>
-          <th>Date</th>
-          <th>City</th>
-          <th>Price</th>
-          <th>Stops</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for alert in alerts %}
-        <tr class="row-alert">
-          <td class="mono">{{ alert.checked_at.strftime('%b %d, %H:%M') if alert.checked_at else '—' }}</td>
-          <td>
-            <a href="{{ url_for('destination_detail', city=alert.city) }}">{{ alert.city }}</a>
-          </td>
-          <td class="mono">{% if alert.price is not none %}&pound;{{ "%.0f"|format(alert.price) }}{% else %}—{% endif %}</td>
-          <td>{{ alert.stops if alert.stops is not none else '—' }}</td>
-        </tr>
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-{% endif %}
-
-{% endblock %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Alerts Log</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+</head>
+<body class="container py-4">
+  <h2>Alert History</h2>
+  <ul class="list-group mt-3">
+    {% for alert in alerts %}
+      <li class="list-group-item d-flex justify-content-between align-items-center">
+        {{ alert.message }}
+        <span class="badge bg-primary rounded-pill">{{ alert.date }}</span>
+      </li>
+    {% else %}
+      <li class="list-group-item text-muted">No alerts recorded yet.</li>
+    {% endfor %}
+  </ul>
+  <a href="{{ url_for('index') }}" class="btn btn-secondary mt-3">Back to Dashboard</a>
+</body>
+</html>

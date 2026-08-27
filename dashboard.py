@@ -1,13 +1,13 @@
+import csv
+import io
 import logging
 import os
 import re
 import threading
-
-from flask import Flask, Response, flash, redirect, render_template, request, url_for
+from flask import Flask, Response, flash, jsonify, redirect, render_template, request, url_for
 from flask_login import LoginManager, current_user, login_required, login_user, logout_user
 from werkzeug.security import check_password_hash, generate_password_hash
 from dotenv import load_dotenv
-
 from charts import render_chart_bytes, render_sparkline_bytes
 from data_manager import DataManager
 from database import (
@@ -15,7 +15,6 @@ from database import (
     create_user,
     delete_user_destination,
     get_all_alerts,
-    get_last_checked_time,
     get_latest_record,
     get_price_history,
     get_user_by_email,
@@ -27,7 +26,7 @@ from logger_config import setup_logging
 from main import run_price_check
 
 load_dotenv()
-setup_logging()  # safe to call again — see the idempotency guard in logger_config.py
+setup_logging()
 
 logger = logging.getLogger(__name__)
 
@@ -50,8 +49,7 @@ def load_user(user_id):
 
 EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
-# Tracks whether a manually-triggered check is currently running, so the
-# dashboard can disable the button and avoid two checks racing each other.
+# State locks for asynchronous tasks
 _check_lock = threading.Lock()
 _check_in_progress = False
 
@@ -69,80 +67,33 @@ def _run_check_in_background():
 
 @app.route("/")
 def index():
-    """
-    Dashboard home: every tracked destination as a departure-board style
-    card, showing its current price, a sparkline, and whether it's ever
-    triggered an alert.
-    """
     try:
         data_manager = DataManager()
         destinations = data_manager.get_destination_data()
     except Exception as e:
-        logger.error(f"Could not load destinations from Sheety for dashboard: {e}")
+        logger.error(f"Could not load destinations: {e}")
         destinations = []
-        flash("Could not load destinations from the spreadsheet — showing cached history only.", "warning")
 
-    cards = []
-    for destination in destinations:
-        city = destination["city"]
-        latest = get_latest_record(city)
-        history = get_price_history(city)
-
-        previous_price = history[-2].price if len(history) >= 2 else None
-        current_price = latest.price if latest else None
-
-        trend = None
-        if current_price is not None and previous_price is not None:
-            if current_price < previous_price:
-                trend = "down"
-            elif current_price > previous_price:
-                trend = "up"
-            else:
-                trend = "flat"
-
-        cards.append({
-            "city": city,
-            "iata_code": destination.get("iataCode", "—"),
-            "current_price": current_price,
-            "previous_price": previous_price,
-            "trend": trend,
-            "has_history": len(history) > 0,
-            "was_last_alert": latest.was_alert if latest else False,
-            "checked_at": latest.checked_at if latest else None,
-        })
-
-    with _check_lock:
-        checking = _check_in_progress
-
-    return render_template(
-        "index.html",
-        cards=cards,
-        last_checked=get_last_checked_time(),
-        checking=checking,
-    )
+    return render_template("index.html", destinations=destinations)
 
 
 @app.route("/destination/<city>")
 def destination_detail(city):
-    """Full price history and chart for one destination."""
     history = get_price_history(city)
     if not history:
-        flash(f"No price history yet for '{city}'. Run a price check first.", "warning")
+        flash(f"No price history available for '{city}'. Run a price check first.", "warning")
         return redirect(url_for("index"))
-
-    latest = history[-1]
 
     return render_template(
         "destination.html",
         city=city,
-        history=list(reversed(history)),  # most recent first for the table
-        latest=latest,
+        history=list(reversed(history)),
+        latest=history[-1],
     )
 
 
 @app.route("/chart/<city>")
 def chart_image(city):
-    """Streams a freshly-rendered full trend chart as PNG bytes."""
     buf = render_chart_bytes(city)
     if buf is None:
         return "", 404
@@ -151,45 +102,51 @@ def chart_image(city):
 
 @app.route("/sparkline/<city>")
 def sparkline_image(city):
-    """Streams a freshly-rendered compact sparkline as PNG bytes."""
     buf = render_sparkline_bytes(city)
     if buf is None:
         return "", 404
     return Response(buf.getvalue(), mimetype="image/png")
 
 
+@app.route("/api/history/<city>")
+def city_history_api(city):
+    history = get_price_history(city)
+    data = [
+        {
+            "date": record.checked_at.strftime("%b %d, %H:%M"),
+            "price": record.price,
+            "was_alert": record.was_alert
+        }
+        for record in history
+    ]
+    return jsonify(data)
+
+
 @app.route("/alerts")
 def alerts_log():
-    """A log of every past price check that triggered an alert."""
     alerts = get_all_alerts(limit=100)
     return render_template("alerts.html", alerts=alerts)
 
 
 @app.route("/check-now", methods=["POST"])
 def check_now():
-    """
-    Triggers a price check in a background thread so the request returns
-    immediately instead of blocking on several minutes of sequential API
-    calls. Only one check is allowed to run at a time.
-    """
     global _check_in_progress
 
     with _check_lock:
         if _check_in_progress:
-            flash("A price check is already running — please wait for it to finish.", "warning")
-            return redirect(url_for("index"))
+            return jsonify({
+                "status": "warning",
+                "message": "A price check is already running — please wait for it to finish."
+            }), 409
+
         _check_in_progress = True
 
-    thread = threading.Thread(target=_run_check_in_background, daemon=True)
-    thread.start()
+    threading.Thread(target=_run_check_in_background, daemon=True).start()
 
-    flash(
-        "Price check started in the background. This can take a minute or "
-        "two depending on how many destinations you're tracking — refresh "
-        "this page to see updated results.",
-        "info"
-    )
-    return redirect(url_for("index"))
+    return jsonify({
+        "status": "success",
+        "message": "Price check started in the background. It may take a minute or two to update."
+    }), 200
 
 
 @app.route("/register", methods=["GET", "POST"])
@@ -249,32 +206,25 @@ def logout():
 @app.route("/my-destinations", methods=["GET", "POST"])
 @login_required
 def my_destinations():
-    """
-    A logged-in user's personal list of tracked destinations and price
-    thresholds — separate from the shared Sheety-driven board. Adding one
-    here means the scheduler will check that route too and email this
-    user individually if it drops below their threshold.
-    """
     if request.method == "POST":
         city = request.form.get("city", "").strip()
         iata_code = request.form.get("iata_code", "").strip().upper()
         threshold_raw = request.form.get("price_threshold", "").strip()
 
-        threshold = None
         try:
             threshold = float(threshold_raw)
             if threshold <= 0:
                 threshold = None
         except ValueError:
-            pass
+            threshold = None
 
         if not city or len(iata_code) != 3 or not iata_code.isalpha():
-            flash("Please enter a city name and a valid 3-letter airport code (e.g. CDG).", "warning")
+            flash("Please enter a valid city name and 3-letter IATA code (e.g. CDG).", "warning")
         elif threshold is None:
-            flash("Please enter a valid price threshold — a positive number.", "warning")
+            flash("Please enter a valid positive price threshold.", "warning")
         else:
             add_user_destination(current_user.id, city, iata_code, threshold)
-            flash(f"Now tracking {city} ({iata_code}) — you'll be alerted under GBP {threshold:.0f}.", "info")
+            flash(f"Now tracking {city} ({iata_code}) for prices below GBP {threshold:.0f}.", "info")
 
         return redirect(url_for("my_destinations"))
 
@@ -304,7 +254,24 @@ def delete_destination(destination_id):
     return redirect(url_for("my_destinations"))
 
 
+@app.route('/export/<city_name>')
+def export_csv(city_name):
+    history = get_price_history(city_name)
+
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow(['Date', 'Price (GBP)', 'Was Alert Triggered'])
+
+    for row in history:
+        formatted_date = row.checked_at.strftime("%Y-%m-%d %H:%M:%S")
+        writer.writerow([formatted_date, row.price, row.was_alert])
+
+    return Response(
+        output.getvalue(),
+        mimetype="text/csv",
+        headers={"Content-Disposition": f"attachment; filename={city_name}_price_history.csv"}
+    )
+
+
 if __name__ == "__main__":
-    # threaded=True so the background price check doesn't block other
-    # requests while it's running.
     app.run(debug=False, threaded=True)

@@ -1,37 +1,16 @@
-"""
-Generates price trend charts from the local price history database, in two
-forms:
-
-- On-disk PNGs (generate_all_charts / generate_price_chart) — saved after
-  every scheduled run, useful as a standing snapshot independent of the
-  dashboard being up.
-- In-memory chart bytes (render_chart_bytes / render_sparkline_bytes) —
-  rendered fresh from the database on each request, used by the Flask
-  dashboard so charts are always current rather than possibly stale PNGs.
-
-Uses matplotlib's "Agg" backend, which renders to a buffer/file without
-needing a display — required since this runs headless on a schedule/server.
-
-Colors match the dashboard's dark "departure board" theme (see
-static/css/dashboard.css) so charts embed seamlessly instead of showing up
-as a mismatched white box.
-"""
 import io
 import logging
 import os
-
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.dates as mdates
 import matplotlib.pyplot as plt
-
 from database import get_all_cities, get_price_history
 
 logger = logging.getLogger(__name__)
 
 CHARTS_DIR = "charts"
 
-# Dashboard theme tokens (kept in sync with static/css/dashboard.css)
 BG_CARD = "#131C2E"
 TEXT_PRIMARY = "#E8EDF5"
 TEXT_MUTED = "#8593AD"
@@ -41,7 +20,6 @@ ACCENT_AMBER = "#F5A623"
 
 
 def _draw_chart(ax, records, small=False):
-    """Shared drawing logic for both the full chart and the sparkline."""
     dates = [r.checked_at for r in records]
     prices = [r.price for r in records]
     alert_dates = [r.checked_at for r in records if r.was_alert]
@@ -69,7 +47,6 @@ def _draw_chart(ax, records, small=False):
     ax.set_facecolor(BG_CARD)
 
     if small:
-        # Sparkline: no axes, ticks, or labels — just the shape of the trend
         ax.axis("off")
     else:
         ax.set_xlabel("Date Checked", color=TEXT_MUTED)
@@ -91,7 +68,6 @@ def _draw_chart(ax, records, small=False):
 
 
 def _save_to_buffer(fig):
-    """Safely saves matplotlib figure to a BytesIO buffer and closes the figure."""
     buf = io.BytesIO()
     try:
         fig.savefig(buf, format="png", dpi=100, facecolor=BG_CARD, bbox_inches="tight")
@@ -102,11 +78,6 @@ def _save_to_buffer(fig):
 
 
 def render_chart_bytes(city):
-    """
-    Renders a full price trend chart for one city directly to PNG bytes,
-    for the Flask dashboard to stream in a response. Returns None if
-    there's no history yet for that city.
-    """
     records = get_price_history(city=city)
     if not records:
         return None
@@ -124,10 +95,6 @@ def render_chart_bytes(city):
 
 
 def render_sparkline_bytes(city):
-    """
-    Renders a small, axis-free trend line for a city — used on the
-    dashboard's destination cards. Returns None if there's no history yet.
-    """
     records = get_price_history(city=city)
     if not records:
         return None
@@ -144,11 +111,6 @@ def render_sparkline_bytes(city):
 
 
 def generate_price_chart(city):
-    """
-    Builds and saves a price trend chart PNG for one city to disk (charts/).
-    Kept for the scheduled run in main.py, which snapshots a chart after
-    every price check independent of whether the dashboard is running.
-    """
     buf = render_chart_bytes(city)
     if buf is None:
         logger.warning(f"No price history for '{city}' yet — skipping chart.")
@@ -167,7 +129,6 @@ def generate_price_chart(city):
 
 
 def generate_all_charts():
-    """Regenerates an on-disk chart for every city that has price history."""
     cities = get_all_cities()
     if not cities:
         logger.info("No price history yet — no charts to generate.")

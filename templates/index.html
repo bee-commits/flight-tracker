@@ -1,60 +1,208 @@
-<!-- index.html -->
-{% extends "base.html" %}
-{% block title %}Board — Flight Deal Tracker{% endblock %}
-{% block content %}
+<!doctype html>
+<html lang="en" data-bs-theme="auto">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Flight Deals Tracker · Dashboard</title>
 
-<div class="board-header">
-  <div>
-    <h1>Departure Board</h1>
-    <p class="muted">
-      {% if last_checked %}
-        Last checked {{ last_checked.strftime('%b %d, %H:%M') }} UTC
-      {% else %}
-        No checks recorded yet
-      {% endif %}
-    </p>
-  </div>
-  <form method="post" action="{{ url_for('check_now') }}">
-    <button type="submit" class="btn-primary" {% if checking %}disabled{% endif %}>
-      {% if checking %}Checking&hellip;{% else %}Check Prices Now{% endif %}
-    </button>
-  </form>
-</div>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+    <link href="{{ url_for('static', filename='css/dashboard.css') }}" rel="stylesheet">
+  </head>
+  <body>
 
-{% if not cards %}
-  <div class="empty-state">
-    <p>No destinations found. Add some to your Sheety spreadsheet, then check back here.</p>
-  </div>
-{% else %}
-  <div class="card-grid">
-    {% for card in cards %}
-    <a href="{{ url_for('destination_detail', city=card.city) }}" class="dest-card">
-      <div class="dest-card-top">
-        <span class="iata">{{ card.iata_code }}</span>
-        {% if card.was_last_alert %}
-          <span class="deal-flag">DEAL</span>
+    <!-- Header Navigation -->
+    <header class="navbar sticky-top bg-dark flex-md-nowrap p-0 shadow" data-bs-theme="dark">
+      <a class="navbar-brand col-md-3 col-lg-2 me-0 px-3 fs-6 text-white" href="{{ url_for('index') }}">Flight Tracker</a>
+
+      <ul class="navbar-nav flex-row d-md-none">
+        <li class="nav-item text-nowrap">
+          <button class="nav-link px-3 text-white" type="button" data-bs-toggle="collapse" data-bs-target="#navbarSearch" aria-controls="navbarSearch" aria-expanded="false" aria-label="Toggle search">
+            <i class="bi bi-search"></i>
+          </button>
+        </li>
+        <li class="nav-item text-nowrap">
+          <button class="nav-link px-3 text-white" type="button" data-bs-toggle="offcanvas" data-bs-target="#sidebarMenu" aria-controls="sidebarMenu" aria-expanded="false" aria-label="Toggle navigation">
+            <i class="bi bi-list"></i>
+          </button>
+        </li>
+      </ul>
+
+      <div id="navbarSearch" class="navbar-search w-100 collapse">
+        <input class="form-control w-100 rounded-0 border-0" type="text" placeholder="Search destinations..." aria-label="Search">
+      </div>
+
+      <div class="d-none d-md-flex align-items-center gap-2 px-3">
+        {% if current_user.is_authenticated %}
+          <span class="text-white-50 small">{{ current_user.name }}</span>
+          <a href="{{ url_for('logout') }}" class="btn btn-sm btn-outline-light">Log out</a>
+        {% else %}
+          <a href="{{ url_for('login') }}" class="btn btn-sm btn-outline-light">Log in</a>
+          <a href="{{ url_for('register') }}" class="btn btn-sm btn-light">Register</a>
         {% endif %}
       </div>
-      <div class="dest-city">{{ card.city }}</div>
+    </header>
 
-      {% if card.current_price is not none %}
-        <div class="dest-price">
-          &pound;{{ "%.0f"|format(card.current_price) }}
-          {% if card.trend == "down" %}
-            <span class="trend trend-down">&#8595;</span>
-          {% elif card.trend == "up" %}
-            <span class="trend trend-up">&#8593;</span>
-          {% elif card.trend == "flat" %}
-            <span class="trend trend-flat">&#8594;</span>
-          {% endif %}
+    <div class="container-fluid">
+      <div class="row">
+        <!-- Sidebar Navigation -->
+        <div class="sidebar border border-right col-md-3 col-lg-2 p-0 bg-body-tertiary">
+          <div class="offcanvas-md offcanvas-end bg-body-tertiary" tabindex="-1" id="sidebarMenu" aria-labelledby="sidebarMenuLabel">
+            <div class="offcanvas-header">
+              <h5 class="offcanvas-title" id="sidebarMenuLabel">Flight Tracker</h5>
+              <button type="button" class="btn-close" data-bs-dismiss="offcanvas" data-bs-target="#sidebarMenu" aria-label="Close"></button>
+            </div>
+            <div class="offcanvas-body d-md-flex flex-column p-0 pt-lg-3 overflow-y-auto">
+              <ul class="nav flex-column">
+                <li class="nav-item">
+                  <a class="nav-link d-flex align-items-center gap-2 active fw-bold" aria-current="page" href="{{ url_for('index') }}">
+                    <i class="bi bi-house-fill"></i>
+                    Dashboard
+                  </a>
+                </li>
+                <li class="nav-item">
+                  <a class="nav-link d-flex align-items-center gap-2 text-body" href="{{ url_for('my_destinations') }}">
+                    <i class="bi bi-geo-alt-fill"></i>
+                    My Destinations
+                  </a>
+                </li>
+                <li class="nav-item">
+                  <a class="nav-link d-flex align-items-center gap-2 text-body" href="{{ url_for('alerts_log') }}">
+                    <i class="bi bi-bell"></i>
+                    Alert History
+                  </a>
+                </li>
+              </ul>
+
+              <hr class="my-3">
+
+              <ul class="nav flex-column mb-2">
+                {% if current_user.is_authenticated %}
+                <li class="nav-item">
+                  <a class="nav-link d-flex align-items-center gap-2" href="{{ url_for('logout') }}">
+                    <i class="bi bi-door-closed"></i>
+                    Sign out
+                  </a>
+                </li>
+                {% else %}
+                <li class="nav-item">
+                  <a class="nav-link d-flex align-items-center gap-2" href="{{ url_for('login') }}">
+                    <i class="bi bi-box-arrow-in-right"></i>
+                    Log in
+                  </a>
+                </li>
+                <li class="nav-item">
+                  <a class="nav-link d-flex align-items-center gap-2" href="{{ url_for('register') }}">
+                    <i class="bi bi-person-plus"></i>
+                    Register
+                  </a>
+                </li>
+                {% endif %}
+              </ul>
+            </div>
+          </div>
         </div>
-        <img class="sparkline" src="{{ url_for('sparkline_image', city=card.city) }}" alt="Price trend for {{ card.city }}" />
-      {% else %}
-        <div class="dest-price dest-price-empty">No data yet</div>
-      {% endif %}
-    </a>
-    {% endfor %}
-  </div>
-{% endif %}
 
-{% endblock %}
+        <!-- Main Dashboard Content -->
+        <main class="col-md-9 ms-sm-auto col-lg-10 px-md-4 py-3">
+          <!-- Top Dashboard Bar -->
+          <div class="d-flex justify-content-between flex-wrap flex-md-nowrap align-items-center pt-3 pb-2 mb-3 border-bottom">
+            <h1 class="h2">Flight Price Analytics</h1>
+            <div class="btn-toolbar mb-2 mb-md-0">
+              <form action="{{ url_for('check_now') }}" method="POST" class="me-2">
+                <button type="submit" class="btn btn-sm btn-primary d-flex align-items-center gap-1">
+                  <i class="bi bi-arrow-clockwise"></i>
+                  Check Prices Now
+                </button>
+              </form>
+              <div class="btn-group me-2">
+                <button type="button" id="shareButton" class="btn btn-sm btn-outline-secondary d-flex align-items-center gap-1">
+                  <i class="bi bi-share"></i> Share Link
+                </button>
+                <a id="exportButton" href="#" class="btn btn-sm btn-outline-secondary d-flex align-items-center gap-1">
+                  <i class="bi bi-download"></i> Export Data
+                </a>
+              </div>
+            </div>
+          </div>
+
+          <!-- Content Grid -->
+          <div class="row g-4 my-2">
+            <!-- Left Panel: Destinations List -->
+            <div class="col-md-4 col-lg-3">
+              <div class="card shadow-sm border">
+                <div class="card-header bg-white py-2 d-flex justify-content-between align-items-center">
+                  <h5 class="mb-0 fs-6 fw-bold">Tracked Routes</h5>
+                  <a href="{{ url_for('my_destinations') }}" class="text-decoration-none">
+                    <i class="bi bi-plus-circle"></i>
+                  </a>
+                </div>
+                <div class="list-group list-group-flush" id="cityList">
+                  {% for dest in destinations %}
+                    <button
+                      type="button"
+                      class="list-group-item list-group-item-action city-btn {% if loop.first %}active{% endif %}"
+                      data-city="{{ dest.city }}">
+                      {{ dest.city }} <span class="badge bg-secondary float-end">{{ dest.iataCode }}</span>
+                    </button>
+                  {% else %}
+                    <div class="p-3 text-muted small">No tracked destinations available.</div>
+                  {% endfor %}
+                </div>
+              </div>
+            </div>
+
+            <!-- Right Panel: Dynamic Chart Container -->
+            <div class="col-md-8 col-lg-9">
+              <div class="card shadow-sm border p-3">
+                <h5 id="chartTitle" class="card-title text-muted mb-3 fs-6">Select a destination</h5>
+                <div style="position: relative; width: 100%; height: 350px;">
+                  <canvas id="myChart"></canvas>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Tracked Routes Summary Table -->
+          <h3 class="h4 mt-4 mb-3">Tracked Route Details</h3>
+          <div class="table-responsive small">
+            <table class="table table-striped table-hover table-sm align-middle">
+              <thead class="table-light">
+                <tr>
+                  <th scope="col">#</th>
+                  <th scope="col">Destination City</th>
+                  <th scope="col">IATA Code</th>
+                  <th scope="col">Target Price threshold</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for dest in destinations %}
+                <tr>
+                  <td>{{ loop.index }}</td>
+                  <td class="fw-semibold">{{ dest.city }}</td>
+                  <td><span class="badge bg-light text-dark border">{{ dest.iataCode }}</span></td>
+                  <td>£{{ dest.lowestPrice }}</td>
+                </tr>
+                {% else %}
+                <tr>
+                  <td colspan="4" class="text-muted text-center py-3">No route records available.</td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </main>
+      </div>
+    </div>
+
+    <!-- Footer Inclusion -->
+    {% include 'footer.html' %}
+
+    <!-- External Scripts -->
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.2/dist/chart.umd.min.js"></script>
+
+    <!-- Dynamic Chart Script -->
+    <script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
+  </body>
+</html>

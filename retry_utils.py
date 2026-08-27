@@ -1,14 +1,6 @@
-"""
-Shared retry decorator used across the project.
-
-Wraps a function so that if it raises one of the given exceptions
-(network errors, timeouts, etc.), it's automatically retried with
-exponential backoff before finally giving up and re-raising.
-"""
 import logging
 import time
 from functools import wraps
-
 import requests
 
 logger = logging.getLogger(__name__)
@@ -20,18 +12,9 @@ def retry_on_failure(
     backoff=2,
     exceptions=(requests.exceptions.RequestException,)
 ):
-    """
-    Decorator factory.
 
-    max_attempts: total number of attempts before giving up (minimum 1)
-    delay_seconds: how long to wait before the *first* retry
-    backoff: multiplier applied to the delay after each failed attempt
-    exceptions: tuple or single class of exception types that trigger a retry.
-    """
-    # Fix 1: Guard against invalid max_attempts
     max_attempts = max(1, max_attempts)
 
-    # Fix 2: Ensure exceptions is always a tuple for 'except' clause compatibility
     if not isinstance(exceptions, tuple):
         exceptions = (exceptions,)
 
